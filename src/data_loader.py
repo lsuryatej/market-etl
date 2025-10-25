@@ -40,6 +40,10 @@ def download_data(symbol, start_date, end_date, max_retries=3, retry_delay=5):
             if df.empty:
                 raise ValueError(f"No data retrieved for symbol {symbol}")
             
+            # Flatten MultiIndex columns if present
+            if isinstance(df.columns, pd.MultiIndex):
+                df.columns = [col[0] if col[1] == symbol else col[0] for col in df.columns]
+            
             print(f"Successfully downloaded {len(df)} rows of data")
             return df
             

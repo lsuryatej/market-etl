@@ -25,10 +25,10 @@ def preprocess_data(df, resample_freq=None):
         df.index = df.index.tz_convert('UTC').tz_localize(None)
     
     # Forward fill missing values
-    df.fillna(method='ffill', inplace=True)
+    df.ffill(inplace=True)
     
     # Backward fill any remaining NaN values at the start
-    df.fillna(method='bfill', inplace=True)
+    df.bfill(inplace=True)
     
     # Resampling if requested
     if resample_freq is not None:
@@ -48,7 +48,7 @@ def preprocess_data(df, resample_freq=None):
         df = df.resample(resample_freq).agg(agg_dict)
         
         # Fill any gaps created by resampling
-        df.fillna(method='ffill', inplace=True)
-        df.fillna(method='bfill', inplace=True)
+        df.ffill(inplace=True)
+        df.bfill(inplace=True)
     
     return df
