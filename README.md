@@ -100,6 +100,8 @@ The notebook will:
 - **RSI (Relative Strength Index)**: Momentum and overbought/oversold conditions
 - **Bollinger Bands**: Volatility and support/resistance levels
 - **VWAP (Volume Weighted Average Price)**: Institutional price reference
+- **MACD (Moving Average Convergence Divergence)**: Trend strength and momentum shifts via fast/slow EMA crossovers
+- **Stochastic Oscillator (%K/%D)**: Momentum measured against the recent high-low range
 
 ### Data Pipeline Features
 
@@ -124,10 +126,12 @@ df_cleaned = preprocess_data(df, resample_freq='W')  # Resample to weekly
 ### Computing Individual Indicators
 
 ```python
-from src.indicators import compute_rsi, compute_bollinger_bands
+from src.indicators import compute_rsi, compute_bollinger_bands, compute_macd, compute_stochastic
 
 rsi = compute_rsi(df['Close'], window=14)
 bb_middle, bb_upper, bb_lower = compute_bollinger_bands(df['Close'], window=20)
+macd_line, signal_line, histogram = compute_macd(df['Close'])
+percent_k, percent_d = compute_stochastic(df)
 ```
 
 ### Adding All Indicators at Once

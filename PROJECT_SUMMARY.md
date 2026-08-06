@@ -46,12 +46,14 @@ python src/data_loader.py --symbol RELIANCE.NS --start 2020-01-01 --end 2025-01-
 1. **Retry Logic**: Implemented with 3 attempts and 5-second delays
 2. **Data Integrity**: Forward/backward fill missing values
 3. **Column Handling**: Properly handles MultiIndex columns from yfinance
-4. **Indicators**: All 5 indicators compute correctly
+4. **Indicators**: All 7 indicators compute correctly
    - SMA (20-day)
    - EMA (20-day)
    - RSI (14-day)
    - Bollinger Bands (20-day, 2 std dev)
    - VWAP (20-day)
+   - MACD (12/26/9)
+   - Stochastic Oscillator (14, %K smoothed 3, %D smoothed 3)
 5. **Storage**: Efficient Parquet format
 6. **Documentation**: Complete and professional
 
@@ -129,7 +131,6 @@ This project demonstrates:
 ## 🔮 Future Enhancements
 
 Potential improvements:
-- Add more technical indicators (MACD, Stochastic, etc.)
 - Implement backtesting framework
 - Add multiple stock comparison
 - Real-time data streaming
