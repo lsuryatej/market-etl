@@ -10,10 +10,15 @@ All deliverables have been successfully implemented and tested.
 - [x] **requirements.txt**: All dependencies specified
 - [x] **src/data_loader.py**: CLI tool with retry logic and Parquet export
 - [x] **src/preprocess.py**: Resampling, timezone handling, missing value treatment
-- [x] **src/indicators.py**: SMA, EMA, RSI, Bollinger Bands, VWAP implementations
-- [x] **notebooks/eda.ipynb**: Comprehensive EDA with 3+ insights
-- [x] **README.md**: Professional documentation with usage examples
-- [x] **BLOG_POST.md**: 600+ word educational blog post
+- [x] **src/indicators.py**: SMA, EMA, RSI, Bollinger Bands, VWAP, MACD, Stochastic Oscillator
+- [x] **src/backtest.py**: Crossover strategy backtesting vs. buy-and-hold
+- [x] **src/compare.py**: Multi-symbol performance and correlation comparison
+- [x] **src/predict.py**: Baseline ML next-day return prediction
+- [x] **src/db.py**: SQLite storage for OHLCV data
+- [x] **src/live_stream.py**: Polling-based near-real-time price capture
+- [x] **notebooks/eda.ipynb**: Comprehensive EDA with charts and written insights, including MACD and Stochastic
+- [x] **README.md**: Professional documentation with usage examples for every module
+- [x] **info.md**: 600+ word educational blog post
 
 ## 🧪 Testing Results
 
@@ -32,7 +37,7 @@ python src/data_loader.py --symbol RELIANCE.NS --start 2020-01-01 --end 2025-01-
 ```
 **Result**: ✅ Success
 - Preprocessing completed without errors
-- All 5 indicators computed successfully
+- All 7 indicators computed successfully
 - Final DataFrame has 12 columns (5 OHLCV + 7 indicators)
 
 ### Test 3: End-to-End Verification
@@ -40,6 +45,22 @@ python src/data_loader.py --symbol RELIANCE.NS --start 2020-01-01 --end 2025-01-
 - Complete pipeline executes in < 5 seconds
 - No manual intervention required
 - Handles network failures gracefully (retry logic)
+
+### Test 4: Backtest, Compare, Predict, DB, Live Stream
+```bash
+python src/backtest.py --data data/reliance.parquet --strategy macd
+python src/backtest.py --data data/reliance.parquet --strategy sma_ema
+python src/predict.py --data data/reliance.parquet --model random_forest
+python src/predict.py --data data/reliance.parquet --model linear
+python src/db.py --db data/market.db --symbol RELIANCE.NS --data data/reliance.parquet --show
+python src/live_stream.py --symbol AAPL --out data/aapl_stream.csv --interval 3 --duration 8
+```
+**Result**: ✅ Success
+- Both backtest strategies ran cleanly and produced return/drawdown/Sharpe metrics against a buy-and-hold baseline
+- `predict.py` correctly predicts *returns* (not raw price levels) after an early version of the random forest was found to fail badly on absolute price extrapolation; the fixed version produces RMSE/MAE close to the naive "no change" baseline and ~49% directional accuracy — the honest, expected result for this feature set
+- `db.py` upsert is idempotent: re-loading the same Parquet file twice does not create duplicate rows
+- `live_stream.py` successfully polled a live AAPL price via yfinance and appended ticks to CSV
+- `notebooks/eda.ipynb` re-executed end-to-end with `jupyter nbconvert --execute` after adding MACD/Stochastic cells: zero errors, all cells produced output
 
 ## 📊 Key Features Verified
 
@@ -70,32 +91,31 @@ python src/data_loader.py --symbol RELIANCE.NS --start 2020-01-01 --end 2025-01-
 ```
 market-etl/
 ├── .git/                 # Git repository
-├── .gitignore           # Git ignore rules
-├── src/                  # Source code
+├── .gitignore            # Git ignore rules
+├── src/                   # Source code
 │   ├── __init__.py
-│   ├── data_loader.py   # Data fetching module
-│   ├── preprocess.py    # Data cleaning module
-│   └── indicators.py    # Technical indicators
-├── notebooks/           # Jupyter notebooks
-│   └── eda.ipynb        # Exploratory analysis
-├── data/                # Downloaded data (gitignored)
+│   ├── data_loader.py    # Data fetching module
+│   ├── preprocess.py     # Data cleaning module
+│   ├── indicators.py     # Technical indicators (incl. MACD, Stochastic)
+│   ├── backtest.py       # Strategy backtesting
+│   ├── compare.py        # Multi-symbol comparison
+│   ├── predict.py        # ML baseline prediction
+│   ├── db.py              # SQLite storage
+│   └── live_stream.py    # Near-real-time polling
+├── notebooks/            # Jupyter notebooks
+│   └── eda.ipynb         # Exploratory analysis
+├── data/                 # Downloaded data & local DBs (gitignored)
 │   └── reliance.parquet
-├── venv/                # Virtual environment
-├── requirements.txt     # Dependencies
-├── README.md           # Main documentation
-├── BLOG_POST.md        # Blog post
-└── PROJECT_SUMMARY.md  # This file
+├── venv/                 # Virtual environment
+├── requirements.txt      # Dependencies
+├── README.md             # Main documentation
+├── info.md               # Blog post
+└── PROJECT_SUMMARY.md    # This file
 ```
 
 ## 💾 Git Commit History
 
-```
-f747cf4 - fix: Handle MultiIndex columns and deprecation warnings
-aab1a6d - docs: Add comprehensive README and blog post
-db4fc65 - feat: Implement indicators and create EDA notebook
-b89c67b - feat: Add data loading and preprocessing modules
-4830432 - feat: Initial project structure and dependencies
-```
+See `git log --oneline` for the current history; it's not duplicated here to avoid this file going stale every time a commit lands.
 
 ## 🚀 Usage Example
 
@@ -131,11 +151,10 @@ This project demonstrates:
 ## 🔮 Future Enhancements
 
 Potential improvements:
-- Implement backtesting framework
-- Add multiple stock comparison
-- Real-time data streaming
-- Machine learning predictions
-- Database integration for historical data
+- Position sizing and risk management in the backtester (currently all-in/all-out)
+- Richer ML features (cross-asset signals, macro/sentiment data) — the current baseline intentionally shows that lagged price/indicator features alone barely beat a naive forecast
+- True streaming via a paid real-time data feed (yfinance's free tier only supports polling)
+- A small web dashboard instead of the notebook for day-to-day monitoring
 
 ---
 

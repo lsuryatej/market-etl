@@ -1,55 +1,58 @@
 # Market Data ETL & Analysis Pipeline
 
-A production-ready Python pipeline for fetching, cleaning, and analyzing stock market data. This project provides a reliable foundation for technical analysis with built-in support for common indicators, visualization tools, and exploratory data analysis.
+A Python pipeline for fetching, cleaning, analyzing, and backtesting stock market data. It downloads historical OHLCV data, computes technical indicators, visualizes them in an interactive notebook, and includes a small toolkit for backtesting, multi-stock comparison, a baseline ML predictor, near-real-time price polling, and local storage in SQLite.
 
-## 🎯 Overview
+It's built as a learning project for data engineering and quantitative finance basics — every module is short, readable, and meant to be extended.
 
-This project implements a complete end-to-end pipeline for:
-- Downloading historical OHLCV (Open, High, Low, Close, Volume) data
-- Cleaning and preprocessing time series data
-- Computing technical indicators (SMA, EMA, RSI, Bollinger Bands, VWAP)
-- Generating interactive visualizations and insights
+## Overview
 
-Perfect for beginners learning data engineering and quantitative finance, or as a starting point for algorithmic trading research.
+The pipeline is organized into independent stages, each usable on its own or chained together:
 
-## 📁 Project Structure
+1. **Download** historical OHLCV (Open, High, Low, Close, Volume) data for any symbol yfinance supports
+2. **Clean** it — timezone normalization, missing-value handling, optional resampling
+3. **Compute indicators** — SMA, EMA, RSI, Bollinger Bands, VWAP, MACD, Stochastic Oscillator
+4. **Explore** the result in an interactive Jupyter notebook (candlesticks, indicator overlays, correlation analysis, written insights)
+5. **Backtest** simple crossover strategies against a buy-and-hold baseline
+6. **Compare** multiple symbols side by side (returns, volatility, correlation)
+7. **Predict** next-day returns with a baseline ML model (and see honestly how hard that is to do well)
+8. **Store** everything in a local SQLite database instead of re-downloading each time
+9. **Poll** near-real-time prices between market updates
+
+## Project Structure
 
 ```
 market-etl/
-├── src/                    # Source code modules
-│   ├── data_loader.py     # Download market data from yfinance
-│   ├── preprocess.py      # Data cleaning and resampling
-│   └── indicators.py      # Technical indicator calculations
-├── notebooks/             # Jupyter notebooks for analysis
-│   └── eda.ipynb         # Exploratory data analysis
-├── data/                  # Downloaded data (Git ignored)
-├── requirements.txt       # Python dependencies
-├── README.md             # This file
-└── BLOG_POST.md          # Blog post about the project
+├── src/
+│   ├── data_loader.py   # Download OHLCV data via yfinance, save as Parquet
+│   ├── preprocess.py    # Timezone handling, fill missing values, resampling
+│   ├── indicators.py    # SMA, EMA, RSI, Bollinger Bands, VWAP, MACD, Stochastic
+│   ├── backtest.py      # Crossover strategy backtesting vs. buy-and-hold
+│   ├── compare.py       # Multi-symbol performance & correlation comparison
+│   ├── predict.py       # Baseline ML next-day return prediction
+│   ├── db.py            # SQLite storage for OHLCV data
+│   └── live_stream.py   # Polling-based near-real-time price capture
+├── notebooks/
+│   └── eda.ipynb        # Exploratory analysis with charts and written insights
+├── data/                # Downloaded data and local databases (git-ignored)
+├── requirements.txt
+├── README.md            # This file
+├── PROJECT_SUMMARY.md   # Status, testing history, deliverables checklist
+└── info.md              # A blog-style write-up of how the pipeline works
 ```
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Installation
 
-1. Clone this repository:
 ```bash
 git clone <repository-url>
 cd market-etl
-```
-
-2. Create a virtual environment and install dependencies:
-```bash
 python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### Running the Pipeline
-
-#### Step 1: Fetch Market Data
-
-Download historical data for a stock (using Reliance as an example):
+### 1. Download data
 
 ```bash
 python src/data_loader.py \
@@ -59,133 +62,120 @@ python src/data_loader.py \
     --out data/reliance.parquet
 ```
 
-**Parameters:**
-- `--symbol`: Stock symbol (e.g., "RELIANCE.NS", "TCS.NS", "AAPL")
-- `--start`: Start date in YYYY-MM-DD format
-- `--end`: End date in YYYY-MM-DD format
-- `--out`: Output file path
+`--symbol` accepts anything yfinance resolves — Indian tickers like `RELIANCE.NS`, `TCS.NS`, `INFY.NS`, or US tickers like `AAPL`, `TSLA`. Downloads retry automatically on network failure and are saved to Parquet for fast reloading.
 
-**Example with other symbols:**
-```bash
-# Nifty 50 stocks
-python src/data_loader.py --symbol INFY.NS --start 2020-01-01 --end 2025-01-01 --out data/infy.parquet
-
-# US stocks
-python src/data_loader.py --symbol AAPL --start 2020-01-01 --end 2025-01-01 --out data/aapl.parquet
-```
-
-#### Step 2: Run Exploratory Analysis
-
-Launch Jupyter Notebook and open the EDA notebook:
+### 2. Explore in the notebook
 
 ```bash
 jupyter notebook notebooks/eda.ipynb
 ```
 
-The notebook will:
-1. Load and preprocess the downloaded data
-2. Compute all technical indicators
-3. Generate interactive visualizations using Plotly
-4. Provide actionable insights on:
-   - RSI overbought/oversold conditions
-   - Bollinger Band volatility analysis
-   - SMA/EMA crossover signals
+Loads the data, computes all seven indicators, and renders:
+- A candlestick chart with SMA/EMA/Bollinger Band overlays, volume, and RSI
+- A separate MACD + Stochastic Oscillator panel
+- A correlation heatmap across all indicators
+- Written insights grounded in the actual numbers computed from the data
 
-## 📊 Features
+### 3. Backtest a strategy
 
-### Technical Indicators Included
-
-- **SMA (Simple Moving Average)**: Trend identification
-- **EMA (Exponential Moving Average)**: Recent price emphasis
-- **RSI (Relative Strength Index)**: Momentum and overbought/oversold conditions
-- **Bollinger Bands**: Volatility and support/resistance levels
-- **VWAP (Volume Weighted Average Price)**: Institutional price reference
-- **MACD (Moving Average Convergence Divergence)**: Trend strength and momentum shifts via fast/slow EMA crossovers
-- **Stochastic Oscillator (%K/%D)**: Momentum measured against the recent high-low range
-
-### Data Pipeline Features
-
-- **Retry Logic**: Automatic retry with exponential backoff for network issues
-- **Data Integrity**: Forward/backward fill missing values
-- **Timezone Handling**: Automatic timezone normalization
-- **Resampling**: Support for weekly/monthly aggregations
-- **Storage**: Efficient Parquet format for fast I/O
-
-## 🔧 Usage Examples
-
-### Using the Preprocessing Module
-
-```python
-from src.preprocess import preprocess_data
-import pandas as pd
-
-df = pd.read_parquet('data/reliance.parquet')
-df_cleaned = preprocess_data(df, resample_freq='W')  # Resample to weekly
+```bash
+python src/backtest.py --data data/reliance.parquet --strategy macd
 ```
 
-### Computing Individual Indicators
+Simulates going long whenever MACD is above its signal line (or, with `--strategy sma_ema`, whenever EMA is above SMA) and reports total return, CAGR, max drawdown, Sharpe ratio, and win rate against a buy-and-hold baseline over the same period. Signals only trade on the day *after* they form, since real trading can't act on a signal before it exists.
 
-```python
-from src.indicators import compute_rsi, compute_bollinger_bands, compute_macd, compute_stochastic
+### 4. Compare multiple stocks
 
-rsi = compute_rsi(df['Close'], window=14)
-bb_middle, bb_upper, bb_lower = compute_bollinger_bands(df['Close'], window=20)
-macd_line, signal_line, histogram = compute_macd(df['Close'])
-percent_k, percent_d = compute_stochastic(df)
+```bash
+python src/compare.py --symbols RELIANCE.NS,TCS.NS,INFY.NS --start 2020-01-01 --end 2025-01-01
 ```
 
-### Adding All Indicators at Once
+Downloads each symbol, then prints a per-symbol summary (total return, annualized volatility, Sharpe ratio, max drawdown) and a return-correlation matrix. Pass `--out summary.csv` to save the table.
+
+### 5. Predict next-day returns (baseline model)
+
+```bash
+python src/predict.py --data data/reliance.parquet --model random_forest
+```
+
+Trains a model (`random_forest` or `linear`) on lagged returns and indicator values to predict the next trading day's *return*, evaluated on a strictly later, held-out time slice (no shuffling, no lookahead). It's compared against a naive "no change" baseline.
+
+**Be honest about what this shows**: on real data, this baseline typically comes close to — or slightly underperforms — the naive baseline, with directional accuracy near 50%. That's not a bug. It's a hands-on demonstration of market efficiency: daily returns from lagged price-derived features alone are close to unpredictable. Treat this as a template for feature engineering experiments, not a trading signal.
+
+### 6. Store data locally instead of re-downloading
+
+```bash
+python src/db.py --db data/market.db --symbol RELIANCE.NS --data data/reliance.parquet --show
+```
+
+Upserts OHLCV rows into a local SQLite database (safe to re-run — rows for the same symbol/date are overwritten, not duplicated). Query it back with `load_ohlcv()` or list everything stored with `list_symbols()`.
+
+### 7. Poll near-real-time prices
+
+```bash
+python src/live_stream.py --symbol AAPL --out data/aapl_stream.csv --interval 5 --duration 60
+```
+
+yfinance has no push/websocket feed on the free tier, so this polls the latest price every `--interval` seconds and appends it to a CSV. Omit `--duration` to run until you press Ctrl+C.
+
+## Technical Indicators
+
+| Indicator | What it measures | Function |
+|---|---|---|
+| SMA | Trend, smoothed | `compute_sma` |
+| EMA | Trend, weighted toward recent prices | `compute_ema` |
+| RSI | Momentum, overbought/oversold (0–100) | `compute_rsi` |
+| Bollinger Bands | Volatility, support/resistance | `compute_bollinger_bands` |
+| VWAP | Institutional reference price | `compute_vwap` |
+| MACD | Trend strength via EMA crossovers | `compute_macd` |
+| Stochastic Oscillator | Momentum vs. recent high/low range | `compute_stochastic` |
 
 ```python
 from src.indicators import add_all_indicators
 
-df_with_indicators = add_all_indicators(df)
+df_with_indicators = add_all_indicators(df)  # adds all seven at once
 ```
 
-## 📈 Key Insights from Analysis
+Or compute any one individually:
 
-Based on the EDA notebook, this pipeline typically reveals:
+```python
+from src.indicators import compute_rsi, compute_macd, compute_stochastic
 
-1. **RSI Extremes**: Overbought conditions (RSI > 70) often coincide with price peaks, while oversold conditions (RSI < 30) may signal buying opportunities.
+rsi = compute_rsi(df['Close'], window=14)
+macd_line, signal_line, histogram = compute_macd(df['Close'])
+percent_k, percent_d = compute_stochastic(df)
+```
 
-2. **Volatility Squeezes**: Periods of low Bollinger Band width often precede significant price movements.
+## Data Pipeline Features
 
-3. **Trend Signals**: EMA crossing above SMA (Golden Cross) can indicate bullish momentum, while the opposite (Death Cross) may signal bearish trends.
+- **Retry logic**: automatic retry with delay for network issues in `data_loader.py`
+- **Data integrity**: forward/backward fill missing values in `preprocess.py`
+- **Timezone handling**: automatic UTC normalization
+- **Resampling**: optional weekly/monthly aggregation
+- **Storage**: Parquet for archival, SQLite for queryable local storage
 
-## 🧪 Testing Checklist
+## Testing
 
-- [x] Data loader handles 500+ rows and network failures
-- [x] All indicators produce mathematically correct results
-- [x] Notebook runs from scratch in <5 minutes
-- [x] End-to-end pipeline executes without manual intervention
+```bash
+python src/data_loader.py --symbol RELIANCE.NS --start 2020-01-01 --end 2025-01-01 --out data/reliance.parquet
+python src/backtest.py --data data/reliance.parquet --strategy macd
+python src/predict.py --data data/reliance.parquet --model linear
+```
 
-## 💰 Cost
+See `PROJECT_SUMMARY.md` for the full testing history and results.
 
-- **Free**: All data sources (Yahoo Finance) and computation run locally
-- **Optional**: Premium data APIs available if needed (₹0–₹4,000/month)
+## Cost
 
-## 🤝 Contributing
+Free — Yahoo Finance data and all computation run locally. No paid API keys required.
 
-Contributions are welcome! Feel free to:
+## Contributing
+
+Contributions are welcome:
 - Add more technical indicators
-- Implement additional data sources
-- Improve visualization capabilities
-- Optimize performance
+- Extend the backtester with more strategies or position sizing
+- Add richer features to the ML baseline (cross-asset signals, macro data)
+- Swap SQLite for a hosted database if you outgrow local storage
 
-## 📝 License
+## License
 
-This project is open source and available for educational and research purposes.
-
-## 🙏 Acknowledgments
-
-- yfinance for free market data access
-- Plotly for interactive visualizations
-- The open-source Python data science community
-
-## 📧 Contact
-
-For questions or feedback, please open an issue on GitHub.
-
----
-
-**Built with ❤️ for learning quantitative finance and data engineering**
+Open source, for educational and research purposes.
