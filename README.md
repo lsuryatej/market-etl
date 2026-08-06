@@ -1,180 +1,162 @@
-# Market Data ETL & Analysis Pipeline
+# market-etl
 
-A Python pipeline for fetching, cleaning, analyzing, and backtesting stock market data. It downloads historical OHLCV data, computes technical indicators, visualizes them in an interactive notebook, and includes a small toolkit for backtesting, multi-stock comparison, a baseline ML predictor, near-real-time price polling, and local storage in SQLite.
+A quantitative research platform for US and Indian equities, built to answer one question honestly: **does this strategy actually work, or does it just look like it does?**
 
-It's built as a learning project for data engineering and quantitative finance basics — every module is short, readable, and meant to be extended.
-
-## Overview
-
-The pipeline is organized into independent stages, each usable on its own or chained together:
-
-1. **Download** historical OHLCV (Open, High, Low, Close, Volume) data for any symbol yfinance supports
-2. **Clean** it — timezone normalization, missing-value handling, optional resampling
-3. **Compute indicators** — SMA, EMA, RSI, Bollinger Bands, VWAP, MACD, Stochastic Oscillator
-4. **Explore** the result in an interactive Jupyter notebook (candlesticks, indicator overlays, correlation analysis, written insights)
-5. **Backtest** simple crossover strategies against a buy-and-hold baseline
-6. **Compare** multiple symbols side by side (returns, volatility, correlation)
-7. **Predict** next-day returns with a baseline ML model (and see honestly how hard that is to do well)
-8. **Store** everything in a local SQLite database instead of re-downloading each time
-9. **Poll** near-real-time prices between market updates
-
-## Project Structure
-
-```
-market-etl/
-├── src/
-│   ├── data_loader.py   # Download OHLCV data via yfinance, save as Parquet
-│   ├── preprocess.py    # Timezone handling, fill missing values, resampling
-│   ├── indicators.py    # SMA, EMA, RSI, Bollinger Bands, VWAP, MACD, Stochastic
-│   ├── backtest.py      # Crossover strategy backtesting vs. buy-and-hold
-│   ├── compare.py       # Multi-symbol performance & correlation comparison
-│   ├── predict.py       # Baseline ML next-day return prediction
-│   ├── db.py            # SQLite storage for OHLCV data
-│   └── live_stream.py   # Polling-based near-real-time price capture
-├── notebooks/
-│   └── eda.ipynb        # Exploratory analysis with charts and written insights
-├── data/                # Downloaded data and local databases (git-ignored)
-├── requirements.txt
-├── README.md            # This file
-├── PROJECT_SUMMARY.md   # Status, testing history, deliverables checklist
-└── info.md              # A blog-style write-up of how the pipeline works
-```
-
-## Quick Start
-
-### Installation
+Most retail backtesting projects are built to find edge. This one is built to destroy it. Every component exists to strip away a specific way a backtest can flatter itself, and the headline results below are negative because that is what the data said.
 
 ```bash
-git clone <repository-url>
-cd market-etl
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
 pip install -r requirements.txt
+python -m pytest              # 205 tests
+python src/backtest.py --data data/aapl.parquet --benchmark data/spy.parquet --mode walk-forward
 ```
 
-### 1. Download data
+---
+
+## What it found
+
+Two studies, both negative, both documented in full.
+
+**A promising strategy did not survive contact with a basket it did not choose.** MACD walk-forward optimized on AAPL returned out-of-sample Sharpe 1.28 against buy-and-hold's 1.11, with 17.3% annualized alpha. That looked like a discovery until it was run on 16 large caps deliberately stacked with decade losers. Win rate against buy-and-hold fell to 7/16. Pooled across three strategies and 48 combinations, the mean Sharpe edge of **-0.091 is significant at p=0.045, in the wrong direction**. Zero of 48 cleared a Deflated Sharpe of 0.95. Full writeup in [`docs/FINDINGS.md`](docs/FINDINGS.md).
+
+**No forecasting analyst beat a baseline that always says "up."** Across 26,050 resolved predictions on 10 tickers over a decade, the measured up-day base rate was **55.60%**. The best non-baseline analyst managed 50.88%. Paired McNemar tests put all four significantly *worse* than the baseline at p between 5e-07 and 2e-09. Full writeup in [`docs/AGENT_EVAL.md`](docs/AGENT_EVAL.md).
+
+Neither result is a failed project. Detecting that an edge is not real, before funding it, is the useful output.
+
+---
+
+## Why the negative results are the point
+
+Three specific traps, each with a measured demonstration in this repo:
+
+**Multiple testing.** Take one return series with Sharpe 1.27. Its Deflated Sharpe Ratio reads 0.90 if you tested one strategy, 0.26 if you tested twenty, 0.04 if you tested five hundred. Identical returns; the only thing that changed is how honestly you counted your search. Every parameter tweak is a trial, and almost nobody counts them.
+
+**Selection bias in the asset, not just the strategy.** AAPL was the best-performing US large cap of its decade. Finding a strategy that works on it proves close to nothing, and removing it from the basket barely moved the average, meaning the result was one lucky draw from a distribution already centered below zero.
+
+**Beta suppression masquerading as skill.** A long/flat strategy sits in cash much of the time. Mean strategy beta here was 0.42 against buy-and-hold's 0.87. That mechanically lowers measured volatility and inflates Sharpe with no timing skill whatsoever. Low volatility from being absent is not low volatility from being smart.
+
+The concepts behind all of this are taught, with worked examples, in [`docs/CONCEPTS.md`](docs/CONCEPTS.md).
+
+---
+
+## Architecture
+
+```
+src/
+├── data_loader.py    Download OHLCV via yfinance, retry logic, Parquet output
+├── preprocess.py     Timezone normalization, missing values, resampling
+├── indicators.py     SMA, EMA, RSI, Bollinger, VWAP, MACD, Stochastic
+├── costs.py          Transaction costs: US and Indian equity structures
+├── metrics.py        Sharpe, Sortino, Calmar, VaR/CVaR, alpha/beta,
+│                     Probabilistic + Deflated Sharpe, Min Track Record Length
+├── validation.py     Walk-forward and purged K-fold with embargo, leakage detector
+├── backtest.py       Execution timing, turnover costs, walk-forward optimization
+├── compare.py        Multi-symbol performance and correlation
+├── predict.py        ML baseline for next-day returns
+├── db.py             SQLite storage for OHLCV
+├── live_stream.py    Polling-based near-real-time prices
+└── agent/
+    ├── schema.py     Thesis: a structured, falsifiable prediction
+    ├── context.py    Strictly point-in-time evidence packet
+    ├── analysts.py   Baseline roster plus optional Claude analyst
+    ├── store.py      Append-only prediction log
+    ├── scorer.py     Resolve predictions against realized outcomes
+    ├── evaluate.py   Accuracy, Brier, calibration, IC, paired significance
+    └── runner.py     Orchestration and CLI
+```
+
+### The four corrections in the backtest engine
+
+| Correction | What it prevents |
+|---|---|
+| Signals trade one period late | Acting on information you did not have yet |
+| Costs charged on turnover | Fast strategies looking free when they are not |
+| Parameters fit in-sample, scored out-of-sample | Reporting curve-fit as discovery |
+| Deflated Sharpe and benchmark-relative alpha | Confusing luck and market exposure with skill |
+
+### Transaction costs are structural, not a detail
+
+A liquid US large cap round-trips at roughly **4 basis points**. The Indian delivery equivalent costs about **33 basis points**, driven mostly by Securities Transaction Tax charged on both sides. A strategy that clears costs in the US can be arithmetically impossible in India at the same turnover. Both models are in `costs.py`.
+
+---
+
+## The agent layer
+
+An analyst produces a structured `Thesis`: a direction, a confidence, a horizon, and the claims and risks behind it. Predictions are logged immutably and scored later against what actually happened.
+
+The design commitments that make the measurement mean something:
+
+- **`AlwaysUpAnalyst` is the baseline that counts.** Equities drift upward, so beating a coin flip is not evidence of anything. Comparing against 50% instead of the measured base rate is how results quietly overstate themselves.
+- **Calibration is reported alongside accuracy.** A forecaster claiming 90% confidence and landing 60% scores worse on Brier than one claiming 60% and landing 60%, despite identical accuracy. Only the second gives you confidence you could size a position from.
+- **Comparisons are paired.** Two analysts predicting the same ticker on the same day are not independent samples, so McNemar's test on discordant pairs is the correct instrument.
+- **Context is strictly point-in-time.** Verified by poisoning every future row with 1000x prices and confirming no context field moved.
+
+`ClaudeAnalyst` is implemented but **untested**: it requires an API key and the optional `anthropic` package, neither of which was present. It is not claimed to have run. Every other analyst is deterministic, so the pipeline is fully runnable and testable with no API access.
+
+---
+
+## Usage
 
 ```bash
-python src/data_loader.py \
-    --symbol RELIANCE.NS \
-    --start 2020-01-01 \
-    --end 2025-01-01 \
-    --out data/reliance.parquet
+# Download data
+python src/data_loader.py --symbol AAPL --start 2015-01-01 --end 2025-01-01 --out data/aapl.parquet
+
+# Rank strategies with costs, benchmark alpha, and deflated Sharpe
+python src/backtest.py --data data/aapl.parquet --benchmark data/spy.parquet --mode compare
+
+# See how much of an "edge" is parameter mining
+python src/backtest.py --data data/aapl.parquet --mode sweep --strategy macd
+
+# The number that actually matters
+python src/backtest.py --data data/aapl.parquet --mode walk-forward --strategy macd
+
+# What friction removes
+python src/backtest.py --data data/aapl.parquet --mode cost-impact --strategy macd
+
+# Does it generalize beyond the ticker you picked?
+python scripts/generalization_study.py --strategies macd sma_ema
+
+# Score analysts against the always-up baseline
+python scripts/agent_eval.py --tickers AAPL MSFT JNJ --start 2015-01-01 --end 2025-01-01
 ```
 
-`--symbol` accepts anything yfinance resolves — Indian tickers like `RELIANCE.NS`, `TCS.NS`, `INFY.NS`, or US tickers like `AAPL`, `TSLA`. Downloads retry automatically on network failure and are saved to Parquet for fast reloading.
+Explore interactively in `notebooks/eda.ipynb`.
 
-### 2. Explore in the notebook
-
-```bash
-jupyter notebook notebooks/eda.ipynb
-```
-
-Loads the data, computes all seven indicators, and renders:
-- A candlestick chart with SMA/EMA/Bollinger Band overlays, volume, and RSI
-- A separate MACD + Stochastic Oscillator panel
-- A correlation heatmap across all indicators
-- Written insights grounded in the actual numbers computed from the data
-
-### 3. Backtest a strategy
-
-```bash
-python src/backtest.py --data data/reliance.parquet --strategy macd
-```
-
-Simulates going long whenever MACD is above its signal line (or, with `--strategy sma_ema`, whenever EMA is above SMA) and reports total return, CAGR, max drawdown, Sharpe ratio, and win rate against a buy-and-hold baseline over the same period. Signals only trade on the day *after* they form, since real trading can't act on a signal before it exists.
-
-### 4. Compare multiple stocks
-
-```bash
-python src/compare.py --symbols RELIANCE.NS,TCS.NS,INFY.NS --start 2020-01-01 --end 2025-01-01
-```
-
-Downloads each symbol, then prints a per-symbol summary (total return, annualized volatility, Sharpe ratio, max drawdown) and a return-correlation matrix. Pass `--out summary.csv` to save the table.
-
-### 5. Predict next-day returns (baseline model)
-
-```bash
-python src/predict.py --data data/reliance.parquet --model random_forest
-```
-
-Trains a model (`random_forest` or `linear`) on lagged returns and indicator values to predict the next trading day's *return*, evaluated on a strictly later, held-out time slice (no shuffling, no lookahead). It's compared against a naive "no change" baseline.
-
-**Be honest about what this shows**: on real data, this baseline typically comes close to — or slightly underperforms — the naive baseline, with directional accuracy near 50%. That's not a bug. It's a hands-on demonstration of market efficiency: daily returns from lagged price-derived features alone are close to unpredictable. Treat this as a template for feature engineering experiments, not a trading signal.
-
-### 6. Store data locally instead of re-downloading
-
-```bash
-python src/db.py --db data/market.db --symbol RELIANCE.NS --data data/reliance.parquet --show
-```
-
-Upserts OHLCV rows into a local SQLite database (safe to re-run — rows for the same symbol/date are overwritten, not duplicated). Query it back with `load_ohlcv()` or list everything stored with `list_symbols()`.
-
-### 7. Poll near-real-time prices
-
-```bash
-python src/live_stream.py --symbol AAPL --out data/aapl_stream.csv --interval 5 --duration 60
-```
-
-yfinance has no push/websocket feed on the free tier, so this polls the latest price every `--interval` seconds and appends it to a CSV. Omit `--duration` to run until you press Ctrl+C.
-
-## Technical Indicators
-
-| Indicator | What it measures | Function |
-|---|---|---|
-| SMA | Trend, smoothed | `compute_sma` |
-| EMA | Trend, weighted toward recent prices | `compute_ema` |
-| RSI | Momentum, overbought/oversold (0–100) | `compute_rsi` |
-| Bollinger Bands | Volatility, support/resistance | `compute_bollinger_bands` |
-| VWAP | Institutional reference price | `compute_vwap` |
-| MACD | Trend strength via EMA crossovers | `compute_macd` |
-| Stochastic Oscillator | Momentum vs. recent high/low range | `compute_stochastic` |
-
-```python
-from src.indicators import add_all_indicators
-
-df_with_indicators = add_all_indicators(df)  # adds all seven at once
-```
-
-Or compute any one individually:
-
-```python
-from src.indicators import compute_rsi, compute_macd, compute_stochastic
-
-rsi = compute_rsi(df['Close'], window=14)
-macd_line, signal_line, histogram = compute_macd(df['Close'])
-percent_k, percent_d = compute_stochastic(df)
-```
-
-## Data Pipeline Features
-
-- **Retry logic**: automatic retry with delay for network issues in `data_loader.py`
-- **Data integrity**: forward/backward fill missing values in `preprocess.py`
-- **Timezone handling**: automatic UTC normalization
-- **Resampling**: optional weekly/monthly aggregation
-- **Storage**: Parquet for archival, SQLite for queryable local storage
+---
 
 ## Testing
 
 ```bash
-python src/data_loader.py --symbol RELIANCE.NS --start 2020-01-01 --end 2025-01-01 --out data/reliance.parquet
-python src/backtest.py --data data/reliance.parquet --strategy macd
-python src/predict.py --data data/reliance.parquet --model linear
+python -m pytest              # 205 tests
 ```
 
-See `PROJECT_SUMMARY.md` for the full testing history and results.
+The suite protects statistical invariants rather than chasing coverage. Two tests carry most of the weight:
 
-## Cost
+- **No-edge test.** Across ten random-walk seeds, no strategy may produce mean Sharpe above 0.35. The engine must not manufacture returns from noise.
+- **Look-ahead test.** A signal that peeks at tomorrow must score above Sharpe 5, proving the engine would catch the bug if it were ever reintroduced. On the same data, honest MACD scores 0.05.
 
-Free — Yahoo Finance data and all computation run locally. No paid API keys required.
+Closed-form anchors are checked exactly: Sharpe to 1e-9, beta against self of 1.0, injected alpha recovered precisely, a constant 0.5 forecaster scoring Brier 0.25, and sklearn's shuffled `KFold` failing the leakage detector on 3,961 rows.
 
-## Contributing
+---
 
-Contributions are welcome:
-- Add more technical indicators
-- Extend the backtester with more strategies or position sizing
-- Add richer features to the ML baseline (cross-asset signals, macro data)
-- Swap SQLite for a hosted database if you outgrow local storage
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [`docs/CONCEPTS.md`](docs/CONCEPTS.md) | The finance, taught through this repo's own measured numbers |
+| [`docs/FINDINGS.md`](docs/FINDINGS.md) | Whether the MACD edge generalizes. It does not. |
+| [`docs/AGENT_EVAL.md`](docs/AGENT_EVAL.md) | Whether any analyst beats always-up. None did. |
+
+---
+
+## What this is not
+
+It does not place orders and has no broker integration, by deliberate choice. It is a research and signals tool.
+
+It does not use point-in-time index constituents, so the basket studies retain some survivorship bias even though decade losers were included on purpose. It models retail order sizes in liquid names, so the cost estimates understate impact for large orders or thin tickers. Results cover US large caps from 2015 to 2024, a period containing exactly one sustained bull market and two brief crashes, which is not enough regime variety to generalize confidently.
+
+Nothing here is investment advice.
+
+---
 
 ## License
 
