@@ -178,7 +178,7 @@ def purged_kfold_splits(n_samples, n_splits=5, purge=0, embargo=0):
         yield train_idx, test_idx
 
 
-def detect_leakage(train_idx, test_idx, label_horizon=0):
+def detect_leakage(train_idx, test_idx, label_horizon=0, strict_ordering=False):
     """
     Check a single train/test split for time-ordering violations.
 
@@ -192,28 +192,44 @@ def detect_leakage(train_idx, test_idx, label_horizon=0):
         label_horizon: How many periods forward each label looks. A training
             index t is considered leaky if t + label_horizon reaches the
             test set.
+        strict_ordering: If True, also flag training rows that sit entirely
+            after the test block. Those are legitimate under purged K-fold,
+            which deliberately trains on both sides of a test fold, but they
+            are a violation under walk-forward, where training must precede
+            testing. Leave False when checking K-fold, set True when checking
+            walk-forward.
 
     Returns:
         Dict with:
             overlap: indices present in both sets
-            future_train: training indices that come after the test set starts
+            future_train: training indices falling inside the test block
+            train_after_test: training indices entirely after the test block
+                (always reported, but only counted against is_clean when
+                strict_ordering is True)
             label_leak: training indices whose label window reaches the test set
-            is_clean: True if all three are empty
+            is_clean: True if no applicable violation was found
     """
     train_idx = np.asarray(train_idx)
     test_idx = np.asarray(test_idx)
 
     overlap = np.intersect1d(train_idx, test_idx)
+    empty = np.array([], dtype=int)
 
     if len(test_idx) == 0:
-        return {"overlap": overlap, "future_train": np.array([], dtype=int),
-                "label_leak": np.array([], dtype=int),
+        return {"overlap": overlap, "future_train": empty,
+                "train_after_test": empty, "label_leak": empty,
                 "is_clean": len(overlap) == 0}
 
     test_start = test_idx.min()
     test_end = test_idx.max()
 
+    # Training rows interleaved with the test block. Always a violation:
+    # no valid scheme trains on rows sitting inside its own test window.
     future_train = train_idx[(train_idx >= test_start) & (train_idx <= test_end)]
+
+    # Training rows wholly after the test block. Fine for K-fold, fatal for
+    # walk-forward, so the caller decides whether it counts.
+    train_after_test = train_idx[train_idx > test_end]
 
     if label_horizon > 0:
         reaches = train_idx + label_horizon
@@ -221,13 +237,21 @@ def detect_leakage(train_idx, test_idx, label_horizon=0):
             (train_idx < test_start) & (reaches >= test_start)
         ]
     else:
-        label_leak = np.array([], dtype=int)
+        label_leak = empty
+
+    is_clean = (
+        len(overlap) == 0
+        and len(future_train) == 0
+        and len(label_leak) == 0
+        and (not strict_ordering or len(train_after_test) == 0)
+    )
 
     return {
         "overlap": overlap,
         "future_train": future_train,
+        "train_after_test": train_after_test,
         "label_leak": label_leak,
-        "is_clean": len(overlap) == 0 and len(future_train) == 0 and len(label_leak) == 0,
+        "is_clean": is_clean,
     }
 
 
