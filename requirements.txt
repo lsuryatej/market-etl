@@ -7,3 +7,9 @@ plotly>=5.15.0
 jupyter>=1.0.0
 seaborn>=0.12.0
 scikit-learn>=1.3.0
+
+# Optional: only needed for src/agent/analysts.py's ClaudeAnalyst. Every
+# other analyst (RandomAnalyst, AlwaysUpAnalyst, MomentumAnalyst,
+# MeanReversionAnalyst, MockLLMAnalyst) and the rest of the agent package
+# work without it.
+# anthropic>=0.40.0
