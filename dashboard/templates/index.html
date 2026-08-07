@@ -1,0 +1,145 @@
+<title>market-etl research dashboard</title>
+<link rel="stylesheet" href="/static/style.css">
+
+<div class="app">
+  <header class="app-header">
+    <div class="app-header-title">
+      <span class="app-mark" aria-hidden="true"></span>
+      <h1>market-etl</h1>
+      <span class="app-subtitle">research dashboard</span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Panels">
+      <button class="tab" role="tab" aria-selected="true" data-panel="backtest">Backtest</button>
+      <button class="tab" role="tab" aria-selected="false" data-panel="portfolio">Portfolio</button>
+      <button class="tab" role="tab" aria-selected="false" data-panel="brief">Daily brief</button>
+      <button class="tab" role="tab" aria-selected="false" data-panel="agent">Agent theses</button>
+    </nav>
+  </header>
+
+  <main class="app-main">
+
+    <!-- ============================== BACKTEST ============================== -->
+    <section id="panel-backtest" class="panel" data-panel="backtest">
+      <div class="panel-controls card">
+        <div class="field">
+          <label for="bt-ticker">Ticker</label>
+          <input id="bt-ticker" type="text" placeholder="AAPL" value="AAPL" autocomplete="off">
+          <p class="field-hint" id="bt-ticker-hint">Uses a local Parquet cache if one exists, otherwise downloads via yfinance.</p>
+        </div>
+        <div class="field">
+          <label for="bt-strategy">Strategy</label>
+          <select id="bt-strategy"></select>
+        </div>
+        <div class="field">
+          <label for="bt-cost">Cost model</label>
+          <select id="bt-cost">
+            <option value="us">US equity</option>
+            <option value="india">India equity</option>
+            <option value="zero">Zero (no costs)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="bt-mode">Mode</label>
+          <select id="bt-mode">
+            <option value="compare">Compare strategies</option>
+            <option value="sweep">Parameter sweep</option>
+            <option value="walk-forward">Walk-forward</option>
+            <option value="cost-impact">Cost impact</option>
+          </select>
+        </div>
+        <div class="field field-action">
+          <label>&nbsp;</label>
+          <button id="bt-run" class="btn-primary">Run backtest</button>
+        </div>
+      </div>
+
+      <div id="bt-output" class="panel-output">
+        <div class="empty-state">
+          <p>Enter a ticker and press <strong>Run backtest</strong>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== PORTFOLIO ============================== -->
+    <section id="panel-portfolio" class="panel is-hidden" data-panel="portfolio">
+      <div class="panel-controls card">
+        <div class="field field-wide">
+          <label for="pf-tickers">Tickers</label>
+          <input id="pf-tickers" type="text" placeholder="AAPL, SPY" value="AAPL, SPY" autocomplete="off">
+          <p class="field-hint">Comma-separated.</p>
+        </div>
+        <div class="field field-wide">
+          <label for="pf-weights">Weights (optional)</label>
+          <input id="pf-weights" type="text" placeholder="0.6, 0.4" autocomplete="off">
+          <p class="field-hint">Comma-separated, must sum to 1.0. Leave blank to equal-weight.</p>
+        </div>
+        <div class="field field-action">
+          <label>&nbsp;</label>
+          <button id="pf-run" class="btn-primary">Compute risk</button>
+        </div>
+      </div>
+
+      <div id="pf-output" class="panel-output">
+        <div class="empty-state">
+          <p>Enter tickers and press <strong>Compute risk</strong>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== BRIEF ============================== -->
+    <section id="panel-brief" class="panel is-hidden" data-panel="brief">
+      <div class="panel-controls card">
+        <div class="field field-wide">
+          <label for="br-tickers">Watchlist</label>
+          <input id="br-tickers" type="text" placeholder="AAPL, SPY" value="AAPL, SPY" autocomplete="off">
+          <p class="field-hint">Comma-separated.</p>
+        </div>
+        <div class="field field-action">
+          <label>&nbsp;</label>
+          <button id="br-run" class="btn-primary">Generate brief</button>
+        </div>
+      </div>
+
+      <div id="br-output" class="panel-output">
+        <div class="empty-state">
+          <p>Enter a watchlist and press <strong>Generate brief</strong>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== AGENT ============================== -->
+    <section id="panel-agent" class="panel is-hidden" data-panel="agent">
+      <div class="panel-controls card">
+        <div class="field">
+          <label for="ag-db">Prediction store</label>
+          <select id="ag-db">
+            <option value="main">agent_eval.db</option>
+            <option value="claude_pilot">agent_eval_claude_pilot.db</option>
+          </select>
+        </div>
+        <div class="field field-action">
+          <label>&nbsp;</label>
+          <button id="ag-run" class="btn-primary">Load theses</button>
+        </div>
+      </div>
+
+      <div id="ag-output" class="panel-output">
+        <div class="empty-state">
+          <p>Select a store and press <strong>Load theses</strong>.</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="app-footer">
+    <p>
+      Informational only. This dashboard reports what backtests, portfolio
+      statistics, and analyst track records show; nothing on this page is
+      investment advice, and nothing here is a recommendation to buy, sell,
+      or hold any security.
+    </p>
+  </footer>
+</div>
+
+<script src="/static/app.js"></script>
