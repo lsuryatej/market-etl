@@ -16,13 +16,15 @@ python src/backtest.py --data data/aapl.parquet --benchmark data/spy.parquet --m
 
 ## What it found
 
-Three studies, all negative, all documented in full.
+Four studies, all negative, all documented in full.
 
 **A promising strategy did not survive contact with a basket it did not choose.** MACD walk-forward optimized on AAPL returned out-of-sample Sharpe 1.28 against buy-and-hold's 1.11, with 17.3% annualized alpha. That looked like a discovery until it was run on 16 large caps deliberately stacked with decade losers. Win rate against buy-and-hold fell to 7/16. Pooled across three strategies and 48 combinations, the mean Sharpe edge of **-0.091 is significant at p=0.045, in the wrong direction**. Zero of 48 cleared a Deflated Sharpe of 0.95. Full writeup in [`docs/FINDINGS.md`](docs/FINDINGS.md).
 
 **No forecasting analyst beat a baseline that always says "up" — including a real LLM.** Across 26,050 resolved predictions on 10 tickers over a decade, the measured up-day base rate was **55.60%**; the best non-baseline analyst managed 50.88%, and paired McNemar tests put all four significantly *worse*. A later pilot with a live Claude analyst landed at **48.47% against a 57.97% baseline** (p=0.035), losing because it reads momentum oscillators and calls mean reversion. Full writeup in [`docs/AGENT_EVAL.md`](docs/AGENT_EVAL.md).
 
 **No portfolio optimizer beat naive equal weighting.** 27 large caps, 15 years, 47 out-of-sample folds, costs charged. Best net Sharpe belonged to the method that estimates nothing: **equal weight at 0.968**. Inverse volatility, risk parity, and both minimum variance variants were all significantly *worse* (p between 0.0004 and 0.003). Maximum Sharpe returned more but took more volatility to do it, missed significance at p=0.27, drew down six points deeper, and quietly collapsed 27 holdings into an effective 4.2. Full writeup in [`docs/PORTFOLIO.md`](docs/PORTFOLIO.md).
+
+**Indian transaction costs destroy the same strategies outright.** 19 NSE large caps, same walk-forward method. MACD beat buy-and-hold on **0 of 19** tickers. Running identical price data through both cost models isolates friction: MACD loses **298 basis points** of annualized return moving from US to Indian costs, and its win rate falls from 36.8% to zero. But rsi_reversion loses only 18 basis points, because it trades 6.0x a year against MACD's 17.2x. **Cost damage scales with turnover, not with which signal you picked.** Full writeup in [`docs/INDIA.md`](docs/INDIA.md).
 
 None of these is a failed project. Detecting that an edge is not real, before funding it, is the useful output.
 
@@ -88,7 +90,18 @@ src/
 
 ### Transaction costs are structural, not a detail
 
-A liquid US large cap round-trips at roughly **4 basis points**. The Indian delivery equivalent costs about **33 basis points**, driven mostly by Securities Transaction Tax charged on both sides. A strategy that clears costs in the US can be arithmetically impossible in India at the same turnover. Both models are in `costs.py`.
+A liquid US large cap round-trips at roughly **4 basis points**. The Indian delivery equivalent costs about **33 basis points**, driven mostly by Securities Transaction Tax charged on both sides. Both models are in `costs.py`, and [`docs/INDIA.md`](docs/INDIA.md) measures what that difference actually does.
+
+The hurdle it creates, at 33.22 bps a round trip:
+
+| Annualized turnover | Annual cost drag |
+|---|---|
+| 1x | 0.33% |
+| 5x | 1.66% |
+| 10x | 3.32% |
+| 20x | 6.64% |
+
+At MACD's measured 17.2x turnover that is roughly **5.7% of gross annual edge consumed before anything reaches the account**. A 2% gross edge cannot survive five round trips a year.
 
 ---
 
@@ -183,6 +196,7 @@ Closed-form anchors are checked exactly: Sharpe to 1e-9, beta against self of 1.
 | [`docs/FINDINGS.md`](docs/FINDINGS.md) | Whether the MACD edge generalizes. It does not. |
 | [`docs/AGENT_EVAL.md`](docs/AGENT_EVAL.md) | Whether any analyst beats always-up. None did. |
 | [`docs/PORTFOLIO.md`](docs/PORTFOLIO.md) | Whether any optimizer beats 1/N. None did. |
+| [`docs/INDIA.md`](docs/INDIA.md) | What 33bps does to strategies that already failed at 4bps. |
 
 ---
 
