@@ -23,6 +23,7 @@ docstring.
 """
 
 import sqlite3
+import sys
 from datetime import date
 
 import numpy as np
@@ -622,18 +623,36 @@ class TestMockLLMAnalyst:
         assert all(isinstance(c, str) and c for c in thesis.key_claims)
 
 
+@pytest.fixture
+def sdk_absent(monkeypatch):
+    """
+    Simulate the anthropic package not being installed.
+
+    Setting a module to None in sys.modules makes `import anthropic` raise
+    ImportError, which is exactly the condition these tests care about.
+    Faking it matters: the SDK may or may not be installed in any given
+    environment, and a test whose meaning flips based on that is not a test.
+    """
+    monkeypatch.setitem(sys.modules, "anthropic", None)
+
+
 class TestClaudeAnalyst:
-    def test_raises_clear_error_when_sdk_is_absent(self, sample_context):
-        """The anthropic package is not installed in this environment, and
-        no ANTHROPIC_API_KEY is configured. analyze() must fail with a
-        clear, actionable message -- not an opaque stack trace, and
-        critically not at import time (importing agent.analysts must
-        always succeed, SDK or no SDK)."""
+    """
+    Every test here runs offline. ClaudeAnalyst is the one analyst that
+    reaches the network, so the suite must never actually let it: a test
+    run that depends on a live API key is slow, costs money, and fails in
+    CI for reasons unrelated to the code.
+    """
+
+    def test_raises_clear_error_when_sdk_is_absent(self, sample_context, sdk_absent):
+        """analyze() must fail with a clear, actionable message when the
+        optional dependency is missing, and critically not at import time
+        (importing agent.analysts must always succeed, SDK or no SDK)."""
         analyst = ClaudeAnalyst()
         with pytest.raises(ImportError, match="anthropic"):
             analyst.analyze(sample_context)
 
-    def test_error_message_tells_the_user_how_to_fix_it(self, sample_context):
+    def test_error_message_tells_the_user_how_to_fix_it(self, sample_context, sdk_absent):
         analyst = ClaudeAnalyst()
         with pytest.raises(ImportError) as exc_info:
             analyst.analyze(sample_context)
@@ -647,6 +666,55 @@ class TestClaudeAnalyst:
         this test wouldn't be running), that already proves it -- this
         test exists to make the guarantee explicit and named."""
         import agent.analysts  # noqa: F401 -- import success is the assertion
+
+    def test_output_schema_declares_no_numeric_bounds(self):
+        """
+        Regression guard for a bug that made every live call fail.
+
+        Structured-output schemas reject `minimum` / `maximum` on a number:
+            400 output_config.format.schema: For 'number' type, properties
+            maximum, minimum are not supported
+        The confidence range is enforced client-side instead. This test
+        exists because the failure was invisible offline: the schema looked
+        correct, the module imported, every other test passed, and the
+        analyst was nonetheless broken on 100% of real requests.
+        """
+        for name, spec in ClaudeAnalyst.OUTPUT_SCHEMA["properties"].items():
+            assert "minimum" not in spec, f"{name} declares an unsupported minimum"
+            assert "maximum" not in spec, f"{name} declares an unsupported maximum"
+            assert "multipleOf" not in spec, f"{name} declares an unsupported multipleOf"
+
+    def test_output_schema_is_otherwise_well_formed(self):
+        """Structured outputs require additionalProperties false and an
+        explicit required list covering every property."""
+        schema = ClaudeAnalyst.OUTPUT_SCHEMA
+        assert schema["additionalProperties"] is False
+        assert set(schema["required"]) == set(schema["properties"])
+
+    @pytest.mark.parametrize(
+        "direction,confidence,expected",
+        [
+            ("up", 0.30, ("down", 0.70)),
+            ("down", 0.20, ("up", 0.80)),
+            ("up", 0.85, ("up", 0.85)),
+            ("down", 0.50, ("down", 0.50)),
+            ("up", 1.00, ("up", 1.00)),
+        ],
+    )
+    def test_confidence_below_half_flips_direction(self, direction, confidence, expected):
+        """
+        "up at 0.3" is a coherent belief stated in the wrong frame: it means
+        down at 0.7. Flipping preserves the belief that prob_up encodes,
+        where discarding the response would throw away a usable prediction
+        and bias the sample toward conventionally-phrased answers.
+        """
+        assert ClaudeAnalyst._normalize_confidence(direction, confidence) == expected
+
+    @pytest.mark.parametrize("bad", [-0.1, 1.7, 2.0])
+    def test_confidence_outside_zero_one_is_rejected(self, bad):
+        """Outside [0, 1] is not a frame problem, it is a malformed answer."""
+        with pytest.raises(ValueError, match="probability"):
+            ClaudeAnalyst._normalize_confidence("up", bad)
 
 
 # ---------------------------------------------------------------------------

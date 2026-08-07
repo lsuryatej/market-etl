@@ -372,11 +372,19 @@ class ClaudeAnalyst(BaseAnalyst):
     name = "ClaudeAnalyst"
     DEFAULT_MODEL = "claude-sonnet-5"
 
+    # Structured-output schemas do not accept numeric bounds: sending
+    # `minimum`/`maximum` on a number returns
+    #     400 output_config.format.schema: For 'number' type, properties
+    #     maximum, minimum are not supported
+    # so `confidence` is declared as a bare number and its [0.5, 1.0] range
+    # is enforced client-side instead (see _normalize_confidence and
+    # Thesis.__post_init__). The prompt still states the range, which is
+    # what actually steers the model; the schema only guarantees the shape.
     OUTPUT_SCHEMA = {
         "type": "object",
         "properties": {
             "direction": {"type": "string", "enum": ["up", "down"]},
-            "confidence": {"type": "number", "minimum": 0.5, "maximum": 1.0},
+            "confidence": {"type": "number"},
             "expected_move_pct": {"type": "number"},
             "key_claims": {"type": "array", "items": {"type": "string"}},
             "risks": {"type": "array", "items": {"type": "string"}},
@@ -491,6 +499,42 @@ class ClaudeAnalyst(BaseAnalyst):
             "provably turn out true or false -- not vague sentiment."
         )
 
+    @staticmethod
+    def _normalize_confidence(direction, confidence):
+        """
+        Coerce a (direction, confidence) pair into the canonical form where
+        confidence always sits in [0.5, 1.0].
+
+        A model that answers "up" with confidence 0.3 has not given an
+        invalid answer, it has given a coherent one in the wrong frame: it
+        believes the move is more likely down, at 0.7. Flipping the pair
+        preserves exactly that belief, which is the number every downstream
+        metric consumes via `Thesis.prob_up`. Discarding the response and
+        retrying would instead throw away a usable prediction and bias the
+        sample toward whatever the model happens to phrase conventionally.
+
+        Args:
+            direction: "up" or "down" as returned by the model
+            confidence: The model's stated confidence, any value in [0, 1]
+
+        Returns:
+            Tuple of (direction, confidence) with confidence in [0.5, 1.0]
+
+        Raises:
+            ValueError: If confidence falls outside [0, 1] entirely, which
+                is not a frame problem but a malformed answer
+        """
+        if not 0.0 <= confidence <= 1.0:
+            raise ValueError(
+                f"confidence {confidence} is outside [0, 1]; not a probability"
+            )
+
+        if confidence < 0.5:
+            flipped = "down" if direction == "up" else "up"
+            return flipped, 1.0 - confidence
+
+        return direction, confidence
+
     def _parse_response(self, response, context: Context) -> Thesis:
         import json
 
@@ -499,13 +543,16 @@ class ClaudeAnalyst(BaseAnalyst):
             raise ValueError("model response contained no text content")
 
         payload = json.loads(text_blocks[0])
+        direction, confidence = self._normalize_confidence(
+            payload["direction"], payload["confidence"]
+        )
 
         return Thesis(
             ticker=context.ticker,
             as_of=context.as_of,
             horizon_days=context.horizon_days,
-            direction=payload["direction"],
-            confidence=payload["confidence"],
+            direction=direction,
+            confidence=confidence,
             expected_move_pct=payload["expected_move_pct"],
             key_claims=payload.get("key_claims", []),
             risks=payload.get("risks", []),
