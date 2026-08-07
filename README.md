@@ -1,12 +1,14 @@
 # market-etl
 
+[![tests](https://github.com/lsuryatej/market-etl/actions/workflows/tests.yml/badge.svg)](https://github.com/lsuryatej/market-etl/actions/workflows/tests.yml)
+
 A quantitative research platform for US and Indian equities, built to answer one question honestly: **does this strategy actually work, or does it just look like it does?**
 
 Most retail backtesting projects are built to find edge. This one is built to destroy it. Every component exists to strip away a specific way a backtest can flatter itself, and the headline results below are negative because that is what the data said.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest              # 314 tests
+python -m pytest              # 332 tests
 python src/backtest.py --data data/aapl.parquet --benchmark data/spy.parquet --mode walk-forward
 ```
 
@@ -53,7 +55,7 @@ src/
 ├── validation.py     Walk-forward and purged K-fold with embargo, leakage detector
 ├── backtest.py       Execution timing, turnover costs, walk-forward optimization
 ├── compare.py        Multi-symbol performance and correlation
-├── predict.py        ML baseline for next-day returns
+├── predict.py        ML return prediction, walk-forward and leakage-checked
 ├── db.py             SQLite storage for OHLCV
 ├── live_stream.py    Polling-based near-real-time prices
 ├── brief.py          Daily brief content, standardized moves, near-trigger signals
@@ -157,7 +159,7 @@ Explore interactively in `notebooks/eda.ipynb`.
 ## Testing
 
 ```bash
-python -m pytest              # 314 tests
+python -m pytest              # 332 tests
 ```
 
 The suite protects statistical invariants rather than chasing coverage. Two tests carry most of the weight:
