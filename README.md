@@ -8,7 +8,7 @@ Most retail backtesting projects are built to find edge. This one is built to de
 
 ```bash
 pip install -r requirements.txt
-python -m pytest              # 332 tests
+python -m pytest              # 342 tests
 python src/backtest.py --data data/aapl.parquet --benchmark data/spy.parquet --mode walk-forward
 ```
 
@@ -20,7 +20,7 @@ Three studies, all negative, all documented in full.
 
 **A promising strategy did not survive contact with a basket it did not choose.** MACD walk-forward optimized on AAPL returned out-of-sample Sharpe 1.28 against buy-and-hold's 1.11, with 17.3% annualized alpha. That looked like a discovery until it was run on 16 large caps deliberately stacked with decade losers. Win rate against buy-and-hold fell to 7/16. Pooled across three strategies and 48 combinations, the mean Sharpe edge of **-0.091 is significant at p=0.045, in the wrong direction**. Zero of 48 cleared a Deflated Sharpe of 0.95. Full writeup in [`docs/FINDINGS.md`](docs/FINDINGS.md).
 
-**No forecasting analyst beat a baseline that always says "up."** Across 26,050 resolved predictions on 10 tickers over a decade, the measured up-day base rate was **55.60%**. The best non-baseline analyst managed 50.88%. Paired McNemar tests put all four significantly *worse* than the baseline at p between 5e-07 and 2e-09. Full writeup in [`docs/AGENT_EVAL.md`](docs/AGENT_EVAL.md).
+**No forecasting analyst beat a baseline that always says "up" — including a real LLM.** Across 26,050 resolved predictions on 10 tickers over a decade, the measured up-day base rate was **55.60%**; the best non-baseline analyst managed 50.88%, and paired McNemar tests put all four significantly *worse*. A later pilot with a live Claude analyst landed at **48.47% against a 57.97% baseline** (p=0.035), losing because it reads momentum oscillators and calls mean reversion. Full writeup in [`docs/AGENT_EVAL.md`](docs/AGENT_EVAL.md).
 
 **No portfolio optimizer beat naive equal weighting.** 27 large caps, 15 years, 47 out-of-sample folds, costs charged. Best net Sharpe belonged to the method that estimates nothing: **equal weight at 0.968**. Inverse volatility, risk parity, and both minimum variance variants were all significantly *worse* (p between 0.0004 and 0.003). Maximum Sharpe returned more but took more volatility to do it, missed significance at p=0.27, drew down six points deeper, and quietly collapsed 27 holdings into an effective 4.2. Full writeup in [`docs/PORTFOLIO.md`](docs/PORTFOLIO.md).
 
@@ -103,7 +103,11 @@ The design commitments that make the measurement mean something:
 - **Comparisons are paired.** Two analysts predicting the same ticker on the same day are not independent samples, so McNemar's test on discordant pairs is the correct instrument.
 - **Context is strictly point-in-time.** Verified by poisoning every future row with 1000x prices and confirming no context field moved.
 
-`ClaudeAnalyst` is implemented but **untested**: it requires an API key and the optional `anthropic` package, neither of which was present. It is not claimed to have run. Every other analyst is deterministic, so the pipeline is fully runnable and testable with no API access.
+`ClaudeAnalyst` has now run. It lost, and how it lost is the useful part: **48.47% accuracy against a 57.97% always-up baseline**, significantly worse on the paired test (p=0.035). It called "down" on 55.6% of days in a rising market, and the reason is measurable — mean RSI was 57.1 when it predicted a decline versus 45.6 when it predicted a rise (p<0.0001). It reads momentum oscillators and calls mean reversion, which is competent textbook technical analysis, and the technique does not work. On overbought days it called "down" 74.5% of the time and was right 45.9% of the time.
+
+Worth noting: it is *better calibrated* than analysts that beat it on accuracy. A system sizing positions from its stated confidence would size them sensibly and point them the wrong way.
+
+Running it requires an API key and the optional `anthropic` package. Every other analyst is deterministic, so the pipeline is fully runnable and testable with no API access, and the test suite never touches the network.
 
 ---
 
@@ -159,7 +163,7 @@ Explore interactively in `notebooks/eda.ipynb`.
 ## Testing
 
 ```bash
-python -m pytest              # 332 tests
+python -m pytest              # 342 tests
 ```
 
 The suite protects statistical invariants rather than chasing coverage. Two tests carry most of the weight:
