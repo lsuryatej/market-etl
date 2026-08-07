@@ -241,3 +241,109 @@ document draws no conclusion about it in either direction. If it is ever
 run on this identical basket and grid, the honest comparison is already
 built: does it beat 55.60%, and does it survive a paired McNemar test
 against `AlwaysUpAnalyst` the same way nothing else here did.
+
+---
+
+## Addendum: the real LLM finally ran
+
+The original sweep listed `ClaudeAnalyst` as untested, because no API key was
+configured. A key later became available, and the first thing it produced was
+a bug report: the analyst had never worked. Its structured-output schema
+declared `minimum` and `maximum` on the confidence field, which the API
+rejects outright.
+
+```
+400 output_config.format.schema: For 'number' type,
+properties maximum, minimum are not supported
+```
+
+Every call would have failed. Nothing offline could have caught it: the
+module imported, the schema read as correct, and 172 tests passed. That is
+the difference between code that is untested and code that is unverified,
+and it is worth stating plainly because the fix was one line and the bug was
+total.
+
+### Pilot setup
+
+Smaller than the deterministic sweep, since every prediction is a paid API
+call: 5 tickers (AAPL, MSFT, JNJ, XOM, KO), monthly sampling from 2020 to
+2024, 5-day horizon, Haiku 4.5, 295 resolved predictions per analyst on an
+identical grid so the pairing holds. Measured up-rate on this narrower
+window is **57.97%**, higher than the 55.60% of the full sweep, which is
+itself a reminder that the baseline is a property of the sample and not a
+constant.
+
+| Analyst | Accuracy | Brier | Calib. error | McNemar vs baseline |
+|---|---:|---:|---:|---:|
+| **AlwaysUpAnalyst** | **0.5797** | **0.2445** | **0.0297** | baseline |
+| MeanReversionAnalyst | 0.5051 | 0.2735 | 0.1268 | 0.1111 |
+| MockLLMAnalyst | 0.5051 | 0.3079 | 0.2023 | 0.0651 |
+| MomentumAnalyst | 0.4949 | 0.2828 | 0.1645 | 0.0287 |
+| **ClaudeAnalyst** | **0.4847** | 0.2703 | 0.1375 | **0.0347** |
+| RandomAnalyst | 0.4576 | 0.2500 | 0.0424 | 0.0039 |
+
+The real model did not beat the baseline. It landed below it on accuracy,
+below it on Brier, and significantly worse on the paired test at p=0.035. It
+also finished below a coin flip on raw accuracy, which takes some doing in a
+market that rose 58% of the time.
+
+One thing it did do well: its Brier score of 0.2703 beats the mock LLM
+(0.3079) and momentum (0.2828). It is better calibrated than the analysts it
+sits beside. It is confidently, coherently, and calibratedly wrong.
+
+### Why it lost, which is the interesting part
+
+The failure is not noise. It is a specific, explainable bias.
+
+**Claude called "down" on 55.6% of days, in a market that rose 57.97% of the
+time.** That single fact accounts for most of the gap. Its "up" calls were
+57.25% accurate, essentially the base rate, carrying no information either
+way. Its "down" calls were 41.46% accurate, meaning the market rose on 58.5%
+of the days it predicted a decline.
+
+Reconstructing the point-in-time context behind all 295 theses shows exactly
+what drove the bearishness:
+
+| Indicator | Mean when it said "up" | Mean when it said "down" | p |
+|---|---:|---:|---:|
+| RSI | 45.63 | 57.12 | <0.0001 |
+| Stochastic %K | 50.32 | 58.82 | 0.0134 |
+| Percent from 52-week high | -10.48 | -9.13 | 0.2128 |
+
+It is reading momentum oscillators and calling mean reversion. That is not a
+malfunction; it is competent, textbook technical analysis. The problem is
+that the technique does not work:
+
+| RSI bucket | n | Realized up-rate | Claude said "down" |
+|---|---:|---:|---:|
+| RSI > 60 | 98 | 0.571 | **0.745** |
+| RSI 40-60 | 121 | 0.545 | 0.521 |
+| RSI < 40 | 76 | **0.645** | 0.368 |
+
+A high RSI does not predict a decline. Every bucket rose more often than not,
+and the *lowest* RSI bucket rose most of all. On overbought days the model
+called "down" three quarters of the time and the market went up 57.1% of the
+time anyway, giving it 45.9% accuracy precisely where it was most confident
+in its reasoning.
+
+### What this actually demonstrates
+
+The model applied a well-known analytical framework correctly and lost,
+because the framework is wrong. That is a more useful result than a flat
+"the LLM could not predict returns," and it lines up with `FINDINGS.md`,
+where the same indicator family failed on the same data by a different route.
+
+Two things follow. Calibration and accuracy are genuinely separate axes: this
+model is better calibrated than analysts that beat it on accuracy, so a
+system that sized positions on its stated confidence would be sized sensibly
+and pointed the wrong way. And an LLM analyst inherits the biases of the
+analytical tradition it learned from, so evaluating one is partly evaluating
+that tradition.
+
+### Limits of this pilot
+
+295 predictions on 5 tickers over 5 years, on one model at one price point.
+It is enough to detect a bias this large and not enough to rank models. A
+stronger model, a prompt that does not surface oscillators so prominently, or
+a longer horizon could all move the result, and none of that has been tested.
+The finding here is about this configuration, not about language models.

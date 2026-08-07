@@ -55,6 +55,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 from agent import evaluate, scorer, store  # noqa: E402
 from agent.analysts import (  # noqa: E402
     AlwaysUpAnalyst,
+    ClaudeAnalyst,
     MeanReversionAnalyst,
     MockLLMAnalyst,
     MomentumAnalyst,
@@ -259,6 +260,17 @@ def build_arg_parser():
                         help="Seed for RandomAnalyst (default: 0)")
     parser.add_argument("--spread-bps", type=float, default=2.0)
     parser.add_argument("--slippage-bps", type=float, default=1.0)
+    parser.add_argument(
+        "--include-claude", action="store_true",
+        help="Also run ClaudeAnalyst. Requires the `anthropic` package and a "
+             "live ANTHROPIC_API_KEY, and costs real money: one API call per "
+             "ticker per as-of date. Size the grid before enabling it.",
+    )
+    parser.add_argument(
+        "--claude-model", default="claude-haiku-4-5",
+        help="Model for ClaudeAnalyst (default: claude-haiku-4-5, the cheapest "
+             "option that still supports structured outputs).",
+    )
     parser.add_argument("--fresh-db", action="store_true",
                         help="Delete any existing DB at --db before running, "
                              "for a clean repeated run rather than accumulating rows")
@@ -294,10 +306,21 @@ def main(argv=None):
         return 1
     print(f"Using {len(tickers)} tickers: {', '.join(tickers)}\n")
 
-    analyst_names = list(DEFAULT_ANALYST_BUILDERS)
+    builders = dict(DEFAULT_ANALYST_BUILDERS)
+    if args.include_claude:
+        # Bound to the same (ticker, as_of) grid as every other analyst, so
+        # the paired tests stay valid and the call count is knowable in
+        # advance rather than discovered on the invoice.
+        builders["ClaudeAnalyst"] = (
+            lambda seed, model=args.claude_model: ClaudeAnalyst(model=model)
+        )
+        print(f"ClaudeAnalyst enabled on {args.claude_model}: this makes one "
+              f"live API call per ticker per as-of date.")
+
+    analyst_names = list(builders)
     print(f"Generating theses for {len(analyst_names)} analysts: {', '.join(analyst_names)}")
     conn, dates_by_ticker, _ = run_sweep(
-        price_data, tickers, analyst_names, DEFAULT_ANALYST_BUILDERS,
+        price_data, tickers, analyst_names, builders,
         args.start, args.end, args.horizon_days, args.freq, args.seed, db_path,
     )
 
