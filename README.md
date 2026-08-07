@@ -6,7 +6,7 @@ Most retail backtesting projects are built to find edge. This one is built to de
 
 ```bash
 pip install -r requirements.txt
-python -m pytest              # 205 tests
+python -m pytest              # 314 tests
 python src/backtest.py --data data/aapl.parquet --benchmark data/spy.parquet --mode walk-forward
 ```
 
@@ -14,13 +14,15 @@ python src/backtest.py --data data/aapl.parquet --benchmark data/spy.parquet --m
 
 ## What it found
 
-Two studies, both negative, both documented in full.
+Three studies, all negative, all documented in full.
 
 **A promising strategy did not survive contact with a basket it did not choose.** MACD walk-forward optimized on AAPL returned out-of-sample Sharpe 1.28 against buy-and-hold's 1.11, with 17.3% annualized alpha. That looked like a discovery until it was run on 16 large caps deliberately stacked with decade losers. Win rate against buy-and-hold fell to 7/16. Pooled across three strategies and 48 combinations, the mean Sharpe edge of **-0.091 is significant at p=0.045, in the wrong direction**. Zero of 48 cleared a Deflated Sharpe of 0.95. Full writeup in [`docs/FINDINGS.md`](docs/FINDINGS.md).
 
 **No forecasting analyst beat a baseline that always says "up."** Across 26,050 resolved predictions on 10 tickers over a decade, the measured up-day base rate was **55.60%**. The best non-baseline analyst managed 50.88%. Paired McNemar tests put all four significantly *worse* than the baseline at p between 5e-07 and 2e-09. Full writeup in [`docs/AGENT_EVAL.md`](docs/AGENT_EVAL.md).
 
-Neither result is a failed project. Detecting that an edge is not real, before funding it, is the useful output.
+**No portfolio optimizer beat naive equal weighting.** 27 large caps, 15 years, 47 out-of-sample folds, costs charged. Best net Sharpe belonged to the method that estimates nothing: **equal weight at 0.968**. Inverse volatility, risk parity, and both minimum variance variants were all significantly *worse* (p between 0.0004 and 0.003). Maximum Sharpe returned more but took more volatility to do it, missed significance at p=0.27, drew down six points deeper, and quietly collapsed 27 holdings into an effective 4.2. Full writeup in [`docs/PORTFOLIO.md`](docs/PORTFOLIO.md).
+
+None of these is a failed project. Detecting that an edge is not real, before funding it, is the useful output.
 
 ---
 
@@ -54,14 +56,23 @@ src/
 ├── predict.py        ML baseline for next-day returns
 ├── db.py             SQLite storage for OHLCV
 ├── live_stream.py    Polling-based near-real-time prices
-└── agent/
-    ├── schema.py     Thesis: a structured, falsifiable prediction
-    ├── context.py    Strictly point-in-time evidence packet
-    ├── analysts.py   Baseline roster plus optional Claude analyst
-    ├── store.py      Append-only prediction log
-    ├── scorer.py     Resolve predictions against realized outcomes
-    ├── evaluate.py   Accuracy, Brier, calibration, IC, paired significance
-    └── runner.py     Orchestration and CLI
+├── brief.py          Daily brief content, standardized moves, near-trigger signals
+├── brief_render.py   Markdown and terminal rendering
+├── agent/
+│   ├── schema.py     Thesis: a structured, falsifiable prediction
+│   ├── context.py    Strictly point-in-time evidence packet
+│   ├── analysts.py   Baseline roster plus optional Claude analyst
+│   ├── store.py      Append-only prediction log
+│   ├── scorer.py     Resolve predictions against realized outcomes
+│   ├── evaluate.py   Accuracy, Brier, calibration, IC, paired significance
+│   └── runner.py     Orchestration and CLI
+└── portfolio/
+    ├── sizing.py       Fixed-fractional, volatility targeting, Kelly
+    ├── construction.py Equal weight, inverse vol, risk parity, min variance,
+    │                   max Sharpe, Ledoit-Wolf shrinkage
+    ├── risk.py         Risk contributions, concentration, correlation, beta
+    ├── rebalance.py    Calendar and band rebalancing with costs
+    └── currency.py     USD/INR translation and attribution for Indian residents
 ```
 
 ### The four corrections in the backtest engine
@@ -94,6 +105,20 @@ The design commitments that make the measurement mean something:
 
 ---
 
+## The portfolio layer
+
+Sizing, construction, risk attribution, rebalancing, and currency translation. Three things in here are worth knowing even if you never run the code:
+
+**Full Kelly is a trap.** It maximizes long-run growth only if your edge estimate is exact. Overestimate by 2x and bet full Kelly and you are at 2x optimal, which is where expected growth turns negative. Even a correct estimate produces routine 50% drawdowns. `fractional_kelly` exists because a quarter to a half is what survives estimation error.
+
+**Effective number of holdings, not position count.** A 70/10/10/10 book holds four positions and an effective 1.92. `risk.concentration` reports it, and it is the fastest way to catch yourself mistaking count for diversification.
+
+**Covariance estimation matters more than the objective.** Sample covariance is badly conditioned when assets approach observations in number, and optimizers amplify that error into extreme weights. On 40 assets over 60 observations, Ledoit-Wolf shrinkage improved the condition number 51x. Fixing inputs beats fixing optimizers.
+
+For Indian residents holding US equities, `currency.py` handles the translation properly: returns compound multiplicatively, so a 10% dollar gain with a 5% rupee depreciation is 15.5% and not 15%. Attribution separates the asset move from the currency move, since the rupee's long slide has been an unhedged bet most investors did not consciously choose.
+
+---
+
 ## Usage
 
 ```bash
@@ -117,6 +142,12 @@ python scripts/generalization_study.py --strategies macd sma_ema
 
 # Score analysts against the always-up baseline
 python scripts/agent_eval.py --tickers AAPL MSFT JNJ --start 2015-01-01 --end 2025-01-01
+
+# Can any optimizer beat 1/N out of sample?
+python scripts/portfolio_study.py
+
+# Morning brief: what moved, what is near a signal, where risk sits
+python scripts/daily_brief.py --tickers AAPL MSFT SPY --format markdown
 ```
 
 Explore interactively in `notebooks/eda.ipynb`.
@@ -126,7 +157,7 @@ Explore interactively in `notebooks/eda.ipynb`.
 ## Testing
 
 ```bash
-python -m pytest              # 205 tests
+python -m pytest              # 314 tests
 ```
 
 The suite protects statistical invariants rather than chasing coverage. Two tests carry most of the weight:
@@ -145,6 +176,7 @@ Closed-form anchors are checked exactly: Sharpe to 1e-9, beta against self of 1.
 | [`docs/CONCEPTS.md`](docs/CONCEPTS.md) | The finance, taught through this repo's own measured numbers |
 | [`docs/FINDINGS.md`](docs/FINDINGS.md) | Whether the MACD edge generalizes. It does not. |
 | [`docs/AGENT_EVAL.md`](docs/AGENT_EVAL.md) | Whether any analyst beats always-up. None did. |
+| [`docs/PORTFOLIO.md`](docs/PORTFOLIO.md) | Whether any optimizer beats 1/N. None did. |
 
 ---
 
