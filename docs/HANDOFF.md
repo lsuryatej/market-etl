@@ -24,26 +24,17 @@ Finding #2 has a mechanism, not just a number: `scripts/verification/why_bearish
 - **Local dashboard** (`dashboard/`, FastAPI + vanilla JS, no CDN): built, tested (32 dedicated tests), and manually verified in a real browser — ran an actual backtest through the UI (`AAPL · MACD · COMPARE`, 251 rows returned), confirmed no layout overflow. Start it with `python scripts/run_dashboard.py`; it was NOT left running (the background process was reaped between sessions), so it needs a fresh start.
 - **ClaudeAnalyst** (`src/agent/analysts.py`) is wired to the real Anthropic API and has one documented, fixed bug worth knowing about if you touch it again: the structured-output schema originally declared `minimum`/`maximum` on the confidence field, which the API's `output_config.format.schema` rejects outright (400 on every call). Fixed by removing the bounds and adding client-side `_normalize_confidence` to flip (direction, confidence) pairs when confidence reports below 0.5. If you add more structured-output schemas anywhere in this repo, don't put numeric bounds on `number`-typed fields — test a real API call before assuming a schema is accepted.
 
-## What's NOT done — the actual open item
+## The showcase page: done, after one false start
 
-**The public-facing showcase page (`site`/artifact — methodology + findings + live interactive demos) was never built.** A Sonnet subagent was assigned it, got as far as loading the design skill and calibrating a palette, and then failed mid-task:
+A first attempt (a Sonnet subagent) hit the **Claude Code account-level monthly spend limit** mid-task and produced nothing. Once the limit reset, the page was built directly (not via a fresh subagent) at `showcase/index.html` — a single self-contained HTML file, no CDN, no build step, no dependency on the repo's Python environment. Open it directly in a browser or serve the `showcase/` directory with anything static.
 
-```
-You've hit your monthly spend limit · raise it at claude.ai/settings/usage
-```
+Every number on the page (the MACD edge-by-ticker chart, the RSI-bucket mechanism, the calibration curve, the 7-configuration portfolio table) is hardcoded from the real values in `docs/FINDINGS.md` / `docs/AGENT_EVAL.md` / `docs/PORTFOLIO.md` / `docs/INDIA.md`, not recomputed at load time. The four interactive demos (Deflated Sharpe vs. trial count, Kelly overestimation, effective-N concentration, US-vs-India cost drag calculator) reimplement the relevant formula from `src/metrics.py` / `src/portfolio/sizing.py` / `src/costs.py` in vanilla JS — each was checked by hand against the Python-reported values before shipping (e.g. the live DSR slider at n_trials=7 computes 0.992 against the real, Python-reported 0.9909).
 
-This is the **Claude Code account-level monthly spend limit** (tied to `claude.ai/settings/usage`), not a problem with the `ANTHROPIC_API_KEY` used for the live ClaudeAnalyst pilot — those are two separate budgets. Nothing was written to disk; there is no partial `showcase.html` anywhere to resume from.
+If you're extending this page, two real bugs were caught and fixed during verification that are worth knowing about so you don't reintroduce them:
+- **CSS Grid's `min-width: auto` default** blew out the 5-column KPI row whenever a `.kpi .v` label ran long (e.g. "Independently recomputed") — fixed with `min-width:0` on the grid items. Any new grid row with text-heavy cells needs the same treatment.
+- **An inline `canvas.style.width` set in JS silently overrode the CSS `width:100%` responsive rule**, which only showed up as horizontal overflow on narrow viewports (desktop looked fine). Both canvases now size themselves from `getBoundingClientRect()` via a shared `sizeCanvas()` helper — do not reintroduce a hardcoded inline width on either canvas.
 
-The design plan that was decided before the failure, in case you want to hand it to a fresh agent or build it yourself:
-- **Palette**: cool off-white `#F6F7F9` ground / deep blue-slate `#111519` dark mode / muted ochre `#B8801C` single accent. Both light and dark themes via CSS custom properties, no naive inversion.
-- **Type**: monospace with `tabular-nums` for anything numeric (Sharpe ratios, p-values, cost bps), a single ~65ch reading column for prose, full-bleed for interactive panels.
-- **Content scope** (the user asked for "everything... methodology, findings, how we got there, live interactable"):
-  - The four findings above, told with the mechanism, not just the headline number
-  - Live sliders: Deflated Sharpe Ratio vs. number-of-trials (shows how DSR degrades as you p-hack more configs), cost drag calculator (US ~4bps vs. India ~33bps side by side), Kelly-fraction overestimation demo, effective-N vs. four-portfolio-weight-sliders
-  - Static charts: RSI-bucket accuracy breakdown (the mean-reversion mechanism from finding #2), Claude's calibration curve (stated confidence vs. realized frequency), portfolio-method comparison (1/N vs. risk parity vs. min-variance out of sample)
-- Before resuming: reload the `artifact-design` skill fresh rather than trusting this summary of it, and re-verify the specific numbers you're wiring into the sliders against `docs/FINDINGS.md` / `docs/AGENT_EVAL.md` / `docs/PORTFOLIO.md` / `docs/INDIA.md` directly rather than against this handoff doc, since those source docs are the ones that get updated if a study is re-run.
-
-Check your Claude Code usage page before starting this — if the monthly limit hasn't reset or been raised, spawning another subagent will fail at the same wall it failed at before.
+Both were caught by actually loading the page in a browser (a local Python http.server, driven via Chrome DevTools automation) rather than trusting the code by inspection — worth doing again if this page changes materially.
 
 ## Known loose ends (not blocking, but real)
 
@@ -93,4 +84,5 @@ Don't just skim the diff. This PR rewrites `predict.py`, adds four new subsystem
 | Concepts glossary (DSR, PSR, purged K-fold, etc.) | `docs/CONCEPTS.md` |
 | Live pilot verification scripts | `scripts/verification/{why_bearish,verify_pilot}.py` |
 | Prediction log DB | `data/agent_eval_claude_pilot.db` |
+| Interactive research showcase | `showcase/index.html` (self-contained, open directly in a browser) |
 | Open PR | https://github.com/lsuryatej/market-etl/pull/1 |
