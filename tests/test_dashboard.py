@@ -23,6 +23,14 @@ what "nonexistent ticker" tests need: load_price_data() catches whatever
 the download raises and turns it into a TickerNotFoundError, so the stub
 doubles as both the network guard and the unknown-ticker fixture, with no
 real network call ever attempted.
+
+Staying self-contained
+----------------------
+data/ is gitignored, so a fresh clone or a CI runner has no price files or
+prediction database. `local_data` below is an autouse fixture that points
+dashboard.api at a temporary directory holding synthetic AAPL and SPY
+Parquet files and a small resolved prediction log, so these tests never
+depend on (or touch) whatever is in the real data/ directory.
 """
 
 import sys
@@ -36,6 +44,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dashboard.api as api
+from agent import store as agent_store
+from agent.schema import Thesis
 from dashboard.app import app
 
 
@@ -48,6 +58,49 @@ def no_network(monkeypatch):
         raise RuntimeError("network access attempted during tests; this should never happen")
 
     monkeypatch.setattr(api, "download_data", _blocked)
+
+
+@pytest.fixture(autouse=True)
+def local_data(monkeypatch, tmp_path, random_walk_ohlcv):
+    """Point the dashboard at synthetic data in a temporary directory.
+    Tests for the fresh-install case override these paths themselves."""
+    data_dir = tmp_path / "synthetic_data"
+    data_dir.mkdir()
+    prices = {
+        "AAPL": random_walk_ohlcv(n=750, seed=1),
+        "SPY": random_walk_ohlcv(n=750, seed=2, daily_vol=0.01),
+    }
+    for ticker, df in prices.items():
+        df.to_parquet(data_dir / f"{ticker.lower()}.parquet")
+
+    db_path = data_dir / "agent_eval.db"
+    horizon = 5
+    close = prices["AAPL"]["Close"]
+    conn = agent_store.get_connection(str(db_path))
+    try:
+        for analyst, direction in (("AlwaysUp", "up"), ("AlwaysDown", "down")):
+            for i in range(0, 100, horizon):
+                realized = float(close.iloc[i + horizon] / close.iloc[i] - 1)
+                thesis_id = agent_store.log_thesis(conn, Thesis(
+                    ticker="AAPL",
+                    as_of=close.index[i].date(),
+                    horizon_days=horizon,
+                    direction=direction,
+                    confidence=0.6,
+                    expected_move_pct=1.0 if direction == "up" else -1.0,
+                    analyst_name=analyst,
+                ))
+                agent_store.mark_resolved(
+                    conn, thesis_id, realized, (realized > 0) == (direction == "up")
+                )
+    finally:
+        conn.close()
+
+    monkeypatch.setattr(api, "DATA_DIR", data_dir)
+    monkeypatch.setattr(api, "AGENT_DB_PATHS", {
+        "main": db_path,
+        "claude_pilot": data_dir / "agent_eval_claude_pilot.db",
+    })
 
 
 @pytest.fixture()
